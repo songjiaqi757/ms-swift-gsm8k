@@ -183,6 +183,50 @@
    }
   },
   {
+   "name": "grpo_from_s1",
+   "model": "runs/grpo_v4_s1start-merged",
+   "dev_lenient": {
+    "n": 200,
+    "parse_rate": 1.0,
+    "format_accuracy": 1.0,
+    "conditional_accuracy": 0.785,
+    "overall_accuracy": 0.785,
+    "joint_accuracy": 0.785,
+    "generation_cap_rate": 0.0,
+    "mean_tokens": 91.445
+   },
+   "dev_conservative": {
+    "n": 200,
+    "parse_rate": 1.0,
+    "format_accuracy": 1.0,
+    "conditional_accuracy": 0.785,
+    "overall_accuracy": 0.785,
+    "joint_accuracy": 0.785,
+    "generation_cap_rate": 0.0,
+    "mean_tokens": 91.445
+   },
+   "test_lenient": {
+    "n": 1319,
+    "parse_rate": 1.0,
+    "format_accuracy": 0.9742,
+    "conditional_accuracy": 0.6156,
+    "overall_accuracy": 0.6156,
+    "joint_accuracy": 0.6073,
+    "generation_cap_rate": 0.0076,
+    "mean_tokens": 99.862
+   },
+   "test_conservative": {
+    "n": 1319,
+    "parse_rate": 0.9864,
+    "format_accuracy": 0.9742,
+    "conditional_accuracy": 0.6241,
+    "overall_accuracy": 0.6156,
+    "joint_accuracy": 0.6073,
+    "generation_cap_rate": 0.0076,
+    "mean_tokens": 99.862
+   }
+  },
+  {
    "name": "grpo_g8_50",
    "model": "runs/grpo_v4_g8-merged",
    "dev_lenient": {
@@ -437,6 +481,26 @@
     "ci": [
      -0.99,
      1.29
+    ]
+   }
+  },
+  {
+   "arm": "grpo_from_s1",
+   "against": "sft_ref_3600",
+   "lenient": {
+    "n": 1319,
+    "delta_pp": -0.91,
+    "ci": [
+     -2.2,
+     0.3
+    ]
+   },
+   "conservative": {
+    "n": 1319,
+    "delta_pp": -0.83,
+    "ci": [
+     -2.12,
+     0.38
     ]
    }
   },

@@ -60,11 +60,13 @@ GRPO 奖励改造相对 GRPO 基线的差值为 **+0.23 pp**，逐题配对 boot
 
 **2. 四指标评测（`metrics.py`）** 同时报告 Parse Rate、Format Accuracy、Conditional Accuracy、Overall Accuracy，并给出逐题配对 bootstrap 区间，避免「条件准确率」的样本选择偏差被当成模型能力。
 
-**3. SFT 配方（`prepare_next.py` + `run_sft.sh`）** 补齐 `--val_dataset`（273 条真实验证集）、扩到 4000/5000 条。实测数据量不是主因：1600 → 4000 只有 +0.61 pp（区间 [−1.74, +3.03]）。也用实验证伪了「保留 `<<...>>` 算式」的建议——GSM8K 里 99.6% 的标注紧跟在 `=`/`$` 后，去掉标记后算式仍在，强行恢复会产生 `48/2 = 48/2=24` 的重复，实测 48.82%，更差。
+**3. SFT 配方（`prepare_next.py` + `run_sft.sh`）** 补齐 `--val_dataset`（273 条真实验证集）、扩到 4000/5000 条。实测数据量不是主因：1600 → 4000 只有 +0.61 pp（区间 [−1.74, +3.03]）。也用实验证伪了「保留 `<<...>>` 算式」的建议——GSM8K 里 99.36%（23,565/23,716）的标注紧跟在 `=`/`$` 后，去掉标记后算式仍在，强行恢复会产生 `48/2 = 48/2=24` 的重复，实测 48.82%，更差。
 
 **4. 自蒸馏长 CoT（`gen_rft.py`）** 用 base 在 1600 道 SFT 题上生成、筛出答对的 1251 条（78%），补上 `<answer>` 标签作为目标，1 epoch 即到 63.31%。
 
-**5. PPO 两个缺陷（`ppo-fix.sh`）** 一是 `top_p=1.0` 被模型自带 `generation_config` 覆盖成 0.9（日志有 transformers 警告）；二是 rollout 的 old-log-prob 没有除以温度、而 reference/new 都除了，导致第 0 步 `val/ratio = 0.984`、`objective/kl = 3.19`（policy≡ref 时本应为 0）。修复后 `val/ratio = 1.0028`、第 0 步 KL ≈ 0、`clipfrac` 从 0.001 回到 0.023。
+**5. PPO 的两个缺陷（`ppo-fix.sh`，结论已更正）** 一是 `top_p=1.0` 被模型自带 `generation_config` 覆盖成 0.9（日志有 transformers 警告）；二是 Qwen 的 `generation_config` 携带 `repetition_penalty=1.1`，该惩罚在采样时生效、在 reference/new 的 teacher-forced 前向里不生效。两者叠加造成第 0 步 `val/ratio = 0.984`、`objective/kl = 3.19`（policy≡ref 时本应为 0）。
+
+早期版本把第二个缺陷归因于「old-log-prob 未除以温度」，**这个归因是错的，已撤销**：transformers 4.57.6 的 `generation/utils.py:2810` 保存的是过完 logits processors/warpers 之后的 `next_token_scores`，温度已经乘过一次，再除一次是双重缩放。fp32 单序列探针（`diagnostics/ppo_logprob_probe.py`）实测：`rep_pen=1.0` 时存储的 scores 与 `raw/T` 的逐 token log-prob 差 **2e-6**，与 `raw` 差 0.041；把 `rep_pen` 设回 1.1 则两者都偏 0.17–0.18。正确修法是显式固定生成配置（`top_p=1.0 / top_k=0 / repetition_penalty=1.0`）并记录生效值，而不是修改 TRL 源码。
 
 ```bash
 python verify.py                                   # 抽取器单测
@@ -136,7 +138,7 @@ bash grpo-v2/run.sh
 
 实跑首轮 PPO 的 `objective/kl` 为 3.19。日志记录了生成时模型默认 `top_p=0.9` 覆盖请求参数的行为。仓库中的 CPU 小模型诊断复现了这个机制，并验证了 `use_model_defaults=False` 对同模型 log probability 差异的影响。实验一表里的 PPO 数字是原始配置的实测值。 [诊断脚本](diagnostics/ppo_generation_defaults.py)
 
-复核阶段又定位到第二个独立缺陷（rollout old-log-prob 未除以温度），两个缺陷的修复脚本与修复前后指标见 [实验三](#实验三--复核统一口径sft-配方与-ppo-缺陷) 与 `ppo-fix.sh`。
+复核阶段又定位到第二个独立缺陷：模型 `generation_config` 自带的 `repetition_penalty=1.1` 只在采样路径生效。两者的修复与探针证据见 [实验三](#实验三--复核统一口径sft-配方与-ppo-缺陷) 与 `diagnostics/ppo_logprob_probe.py`。注意 `repetition_penalty` 同样泄漏进了本项目此前**所有**评测，`generate.py` 现已强制显式设置并把生效配置写进每条记录。
 
 ```bash
 python diagnostics/ppo_generation_defaults.py

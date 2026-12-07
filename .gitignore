@@ -1,0 +1,29 @@
+# Local environment and Python caches
+.venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded data, weights, and experiment outputs
+assets/
+data/
+runs/
+.cache/
+.cache-hf/
+logs/
+*.log
+*.pid
+*.safetensors
+*.pt
+*.pth
+*.pem
+*.key
+.env
+.env.*
+.DS_Store
+
+# GRPO v2 writes its results alongside the runner.
+grpo-v2/*
+!grpo-v2/count_reward.py
+!grpo-v2/prepare_holdout.py
+!grpo-v2/run.sh
+!grpo-v2/summarize.py

@@ -25,6 +25,7 @@ TAG = re.compile(r"<answer>\s*([^<>\r\n]+?)\s*</answer>", re.IGNORECASE)
 MARKER = re.compile(r"<\s*(/?)\s*answer\s*>", re.IGNORECASE)
 STRICT = re.compile(rf"<answer>\s*({NUM})\s*</answer>", re.ASCII)
 BOXED = re.compile(r"\\boxed\s*\{\s*([^{}\n]{1,64}?)\s*\}")
+CORRECTION = re.compile(r"\b(wait|actually|correction|mistake|instead|let me redo|sorry)\b", re.I)
 CUE = re.compile(
     r"(?:final\s+answer|the\s+answer\s+is|answer\s+is|the\s+answer|answer|####)\s*[:=]?\s*",
     re.IGNORECASE,
@@ -40,8 +41,14 @@ UNITS = re.compile(r"(?i)\s*(?:dollars?|cents?|usd|%|kg|km|cm|mm|m|g|hours?|minu
 
 
 def numeric(text):
-    """Decimal value of a bare number, or None."""
+    """Decimal value of a bare number, or None.
+
+    A raw GSM8K answer still carrying its ``#### N`` marker is accepted, so that
+    reference solutions can be passed through unchanged.
+    """
     text = text.strip()
+    if "####" in text:
+        text = text.rsplit("####", 1)[1].strip()
     return Decimal(text.replace(",", "")) if len(text) <= 64 and NUMBER.fullmatch(text) else None
 
 
@@ -97,7 +104,7 @@ def analyze(completion):
         tags = list(TAG.finditer(text))
         value = clean(tags[-1][1]) if tags else None
         if value is not None:
-            return Reading(value, "tag", strict, duplicate, True)
+            return Reading(value, "tag", strict, duplicate, not duplicate)
 
     boxed = _last(BOXED, text)
     if boxed:
@@ -105,13 +112,13 @@ def analyze(completion):
         if value is not None:
             return Reading(value, "boxed", strict, duplicate, True)
 
-    value = None
     for cue in CUE.finditer(text):
         value = _first_number(text[cue.end() : cue.end() + 48])
         if value is not None:
-            pass
-    if value is not None:
-        return Reading(value, "cue", strict, duplicate, True)
+            if CORRECTION.search(text[cue.end() : cue.end() + 80]):
+                # "The answer is 42. Wait, no." - an explicit correction follows
+                return Reading(None, "ambiguous", strict, duplicate, True)
+            return Reading(value, "cue", strict, duplicate, True)
 
     tail = _last(TAIL, TRAIL.sub("", text))
     if tail:
@@ -160,14 +167,19 @@ if __name__ == "__main__":
         ("So, James runs a total of 540 meters a week.", "540", "lenient", 1.0),
         ("Therefore the total is\n\\[ 160 + 80 + 20 = 260 \\]", "260", "conservative", 1.0),
         ("<answer>5</answer> trailing", "5", "conservative", 1.0),
-        ("<answer>6<answer>5</answer>", "5", "conservative", 1.0),
+        ("<answer>6<answer>5</answer>", "5", "conservative", 0.0),
         ("<answer>5 or 6</answer>", "5", "conservative", 0.0),
-        ("The answer is 42 apples.\nWait, no.", "42", "conservative", 1.0),
+        ("The answer is 42 apples.\nWait, no.", "42", "conservative", 0.0),
+        ("The answer is 42 apples.", "42", "conservative", 1.0),
         ("x = 3 and y = 4", "4", "conservative", 1.0),
     ]
     for completion, gold, policy, expected in cases:
         got = score(completion, gold, policy=policy)
         assert got == expected, (completion, gold, policy, got, expected)
-    assert score("<answer>6</answer><answer>5</answer>", "5", True) == 0.75
+    # duplicate answer tags are ambiguous: no correctness and the duplicate penalty applies
+    assert score("<answer>6</answer><answer>5</answer>", "5", True) == -0.25
+    # a cue without a number must not wipe an earlier valid one
+    assert score("The answer is 7. No wait. answer:", "7", policy="conservative") == 0.0
+    assert score("answer: 7", "7", policy="conservative") == 1.0
     assert score("Reasoning\n<answer>1,200</answer>", "1200", True) == 1.10
     print("Verifier checks passed")

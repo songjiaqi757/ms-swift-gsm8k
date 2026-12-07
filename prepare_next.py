@@ -22,9 +22,10 @@ Two profiles:
              ``16-3-4=9``; when the trailing result differs from the ``=``
              right-hand side, both are kept
 """
+import hashlib
+import json
 
 import argparse
-import json
 import re
 from pathlib import Path
 
@@ -113,6 +114,24 @@ def partitions_v2(sft_size):
     }
 
 
+def partitions_v4():
+    """Disjoint-on-purpose layout for the V4 run.
+
+    The historical GRPO holdout was [3800, 4800) and the v2 SFT pool trained on
+    [3800, 6200), so that holdout can never be used for a model trained on v2
+    data again.  v4 keeps [3800, 4800) untouched by every split and rebuilds the
+    rest so that SFT, RL, RM and their validation sets are pairwise disjoint.
+    """
+    return {
+        "sft": [(0, 1600), (4800, 6800)],
+        "sft_val": [(7200, 7473)],
+        "rollout": [(1600, 2800), (6800, 7200)],
+        "rm_mine": [(2800, 3440)],
+        "rm_dev": [(3440, 3600)],
+        "dev": [(3600, 3800)],
+    }
+
+
 def partitions_v1():
     return {
         "sft": [(0, 1600)],
@@ -130,8 +149,8 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--revision", help="Optional Hugging Face dataset commit")
     parser.add_argument("--source-dir", type=Path, help="Original GSM8K train.jsonl and test.jsonl")
-    parser.add_argument("--profile", choices=["v1", "v2"], default="v2")
-    parser.add_argument("--calc", choices=["strip", "restore", "keep"], default="restore")
+    parser.add_argument("--profile", choices=["v1", "v2", "v4"], default="v4")
+    parser.add_argument("--calc", choices=["strip", "restore", "keep"], default="strip")
     parser.add_argument("--sft-size", type=int, default=4000)
     parser.add_argument("--instruction", choices=["brief", "cot"], default="brief")
     parser.add_argument("--out-dir", type=Path, default=Path("data"))
@@ -147,9 +166,22 @@ def main():
         raise ValueError("Expected 7,473 GSM8K train and 1,319 test examples")
     train = data["train"].add_column("source_id", list(range(len(data["train"])))).shuffle(seed=args.seed)
     test = data["test"].add_column("source_id", list(range(len(data["test"]))))
-    plan = partitions_v2(args.sft_size) if args.profile == "v2" else partitions_v1()
+    if args.profile == "v4":
+        plan = partitions_v4()
+    elif args.profile == "v2":
+        plan = partitions_v2(args.sft_size)
+    else:
+        plan = partitions_v1()
     plan["test"] = None
     instruction = COT_INSTRUCTION if args.instruction == "cot" else INSTRUCTION
+
+    manifest = {
+        "profile": args.profile, "seed": args.seed, "calc": args.calc,
+        "instruction": args.instruction, "splits": {},
+        "isolated": {"holdout": {"ranges": [[3800, 4800]], "reason": "historical GRPO holdout, never trainable"}},
+    }
+    if args.profile == "v4":
+        manifest["isolated"]["holdout"]["count"] = 1000
 
     for split, ranges in plan.items():
         rows = test if ranges is None else train.select(
@@ -163,7 +195,33 @@ def main():
                 for row in rows
             ),
         )
+        ids = list(rows["source_id"])
+        manifest["splits"][split] = {
+            "count": len(ids),
+            "source": source,
+            "ranges": ranges,
+            "source_ids": ids,
+            "sha256_questions": hashlib.sha256(
+                "\n".join(rows["question"]).encode()
+            ).hexdigest(),
+        }
         print(f"{split}: {len(rows)}")
+
+    # every split must be pairwise disjoint
+    seen = {}
+    for split, info in manifest["splits"].items():
+        if split == "test":       # official test split has its own id space
+            continue
+        for source_id in info["source_ids"]:
+            if source_id in seen:
+                raise SystemExit(f"leak: source_id {source_id} in {seen[source_id]} and {split}")
+            seen[source_id] = split
+    manifest["total_covered"] = len(seen)
+    manifest["train_unused"] = sorted(set(range(7473)) - set(seen))
+    (args.out_dir / "split_manifest.json").write_text(
+        json.dumps(manifest, indent=1), encoding="utf-8"
+    )
+    print("manifest: split_manifest.json, covered", len(seen))
 
     ppo_rows = read_jsonl(args.out_dir / "rollout.jsonl")[:128]
     write_jsonl(args.out_dir / "ppo.jsonl", ({"messages": row["messages"]} for row in ppo_rows))

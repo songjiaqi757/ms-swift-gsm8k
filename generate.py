@@ -21,11 +21,18 @@ def generate(rows, model_path, adapter, batch_size, samples, max_new_tokens, see
     if adapter:
         model = PeftModel.from_pretrained(model, adapter)
     model.eval().to("cuda")
-    generation = {"do_sample": samples > 1, "num_return_sequences": samples}
+    # Qwen2.5 ships generation_config defaults (temperature 0.7, top_p 0.8,
+    # top_k 20, repetition_penalty 1.1) that generate() would otherwise inherit.
+    # Every evaluation must run with an explicit, recorded configuration.
+    generation = {
+        "do_sample": samples > 1,
+        "num_return_sequences": samples,
+        "repetition_penalty": 1.0,
+    }
     if samples > 1:
-        generation.update(temperature=0.9, top_p=0.95)
+        generation.update(temperature=0.9, top_p=0.95, top_k=0)
     else:
-        generation.update(temperature=1.0, top_p=1.0, top_k=50)
+        generation.update(temperature=1.0, top_p=1.0, top_k=0)
     with torch.inference_mode():
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
@@ -52,6 +59,7 @@ def generate(rows, model_path, adapter, batch_size, samples, max_new_tokens, see
                 yield {
                     "id": row["id"], "messages": row["messages"], "solution": row["solution"],
                     "completions": completions,
+                    "generation": dict(generation, max_new_tokens=max_new_tokens, seed=seed),
                 }
 
 

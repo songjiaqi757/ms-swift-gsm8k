@@ -11,11 +11,21 @@ generation-cap rate.
 import argparse, json, random
 from pathlib import Path
 
-import verify_next as V
+import verify as V
 
 
 def load(path):
-    rows = {r["id"]: r for r in map(json.loads, open(path))}
+    """id -> row, refusing duplicate ids instead of silently keeping the last one."""
+    rows = {}
+    duplicates = []
+    for row in map(json.loads, open(path)):
+        if row["id"] in rows:
+            duplicates.append(row["id"])
+        rows[row["id"]] = row
+    if duplicates:
+        raise SystemExit(f"{path}: {len(duplicates)} duplicate ids, e.g. {duplicates[:5]}")
+    if not rows:
+        raise SystemExit(f"{path}: empty")
     return rows
 
 
@@ -40,16 +50,20 @@ def summary(path, policy):
         ok += correct
         cap += c["reached_limit"]
         toks += c["tokens"]
+    joint = sum(1 for row in rows
+                if (a := read(row, policy))[2] and a[0].strict)
     return dict(n=n, parse_rate=parsed / n, format_accuracy=fmt / n,
                 conditional_accuracy=ok / max(parsed, 1), overall_accuracy=ok / n,
+                joint_accuracy=joint / n,
                 generation_cap_rate=cap / n, mean_tokens=toks / n)
 
 
 def paired(a_path, b_path, policy, draws=2000):
     a, b = load(a_path), load(b_path)
-    ids = sorted(a.keys() & b.keys())
-    if not ids:
-        raise SystemExit("no shared ids")
+    if a.keys() != b.keys():
+        only_a, only_b = sorted(a.keys() - b.keys())[:5], sorted(b.keys() - a.keys())[:5]
+        raise SystemExit(f"id sets differ: {len(a)} vs {len(b)}; only in a={only_a} only in b={only_b}")
+    ids = sorted(a)
     diffs = []
     for i in ids:
         _, ga, ca, _ = read(a[i], policy)
@@ -68,12 +82,16 @@ if __name__ == "__main__":
     p.add_argument("paths", nargs="+")
     p.add_argument("--against")
     p.add_argument("--policy", default="lenient", choices=["lenient", "conservative"])
+    p.add_argument("--expect-n", type=int, help="fail unless every input has this many questions")
     args = p.parse_args()
     for path in args.paths:
         s = summary(path, args.policy)
+        if args.expect_n and s["n"] != args.expect_n:
+            raise SystemExit(f"{path}: expected {args.expect_n} questions, got {s['n']}")
         print(f"{path:44s} n={s['n']:5d} parse={s['parse_rate']*100:6.2f} fmt={s['format_accuracy']*100:6.2f} "
               f"cond={s['conditional_accuracy']*100:6.2f} overall={s['overall_accuracy']*100:6.2f} "
-              f"cap={s['generation_cap_rate']*100:5.2f} tok={s['mean_tokens']:6.1f}")
+              f"joint={s['joint_accuracy']*100:6.2f} cap={s['generation_cap_rate']*100:5.2f} "
+              f"tok={s['mean_tokens']:6.1f}")
     if args.against:
         for path in args.paths:
             n, d, lo, hi = paired(args.against, path, args.policy)

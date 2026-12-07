@@ -1,0 +1,112 @@
+{
+  "training": {
+    "uniform": {
+      "optimizer_steps": "160/160",
+      "seconds": 900.8488,
+      "attempted_completions": 2560,
+      "identical_reward_group_rate_before_selection": 0.5015625,
+      "mean_identical_reward_group_rate_after_selection": 0.5015625
+    },
+    "dynamic": {
+      "optimizer_steps": "160/160",
+      "seconds": 1938.6528,
+      "attempted_completions": 6080,
+      "identical_reward_group_rate_before_selection": 0.48157894736842105,
+      "mean_identical_reward_group_rate_after_selection": 0.2203125
+    }
+  },
+  "evaluations": {
+    "sft": {
+      "dev": {
+        "n": 200,
+        "numeric_accuracy": 0.63,
+        "strict_format_rate": 0.99,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 83.735,
+        "generation_cap_rate": 0,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.995
+      },
+      "holdout": {
+        "n": 1000,
+        "numeric_accuracy": 0.637,
+        "strict_format_rate": 0.987,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 84.464,
+        "generation_cap_rate": 0.007,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.987
+      }
+    },
+    "uniform": {
+      "dev": {
+        "n": 200,
+        "numeric_accuracy": 0.64,
+        "strict_format_rate": 0.995,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 81.52,
+        "generation_cap_rate": 0,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.995
+      },
+      "holdout": {
+        "n": 1000,
+        "numeric_accuracy": 0.63,
+        "strict_format_rate": 0.987,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 84.323,
+        "generation_cap_rate": 0.005,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.988
+      }
+    },
+    "dynamic": {
+      "dev": {
+        "n": 200,
+        "numeric_accuracy": 0.655,
+        "strict_format_rate": 0.995,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 83.205,
+        "generation_cap_rate": 0,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.995
+      },
+      "holdout": {
+        "n": 1000,
+        "numeric_accuracy": 0.637,
+        "strict_format_rate": 0.988,
+        "duplicate_answer_rate": 0,
+        "mean_new_tokens": 84.564,
+        "generation_cap_rate": 0.005,
+        "max_new_tokens": 256,
+        "parseable_rate": 0.988
+      }
+    }
+  },
+  "holdout_comparisons": {
+    "sft_to_uniform": {
+      "n": 1000,
+      "accuracy_delta_pp": -0.7000000000000001,
+      "paired_95_ci_pp": [
+        -2.3,
+        0.8999999999999999
+      ]
+    },
+    "sft_to_dynamic": {
+      "n": 1000,
+      "accuracy_delta_pp": 0,
+      "paired_95_ci_pp": [
+        -1.6,
+        1.7000000000000002
+      ]
+    },
+    "uniform_to_dynamic": {
+      "n": 1000,
+      "accuracy_delta_pp": 0.7000000000000001,
+      "paired_95_ci_pp": [
+        -0.8999999999999999,
+        2.3
+      ]
+    }
+  }
+}
